@@ -428,7 +428,7 @@ export default function PSXRadar() {
     <>
       <Head>
         <title>PSX Radar — KSE-100 Signal Intelligence</title>
-        <meta name="description" content="Scan PSX stocks against a 23-point checklist. Get free BUY, SELL & HOLD signals powered by Yahoo Finance data." />
+        <meta name="description" content="Scan PSX stocks against a 23-point checklist. Get free BUY, SELL & HOLD signals powered by Altamash." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
