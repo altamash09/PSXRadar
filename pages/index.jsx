@@ -28,17 +28,6 @@ const CHECKLIST = [
   { id:23, label:"Expected range – Avg / Current rate",       cat:"Target"       },
 ];
 
-const FALLBACK = [
-  { symbol:"LUCK",  name:"Lucky Cement Ltd",   sector:"Cement",     currentPrice:"1,012.50", change:"+18.50", changePercent:1.86,  volume:"1.2M" },
-  { symbol:"OGDC",  name:"Oil & Gas Dev. Co.", sector:"Energy",     currentPrice:"162.35",   change:"-2.15",  changePercent:-1.31, volume:"3.8M" },
-  { symbol:"MCB",   name:"MCB Bank Limited",   sector:"Banking",    currentPrice:"289.40",   change:"+4.20",  changePercent:1.47,  volume:"890K" },
-  { symbol:"ENGRO", name:"Engro Corporation",  sector:"Fertilizer", currentPrice:"312.75",   change:"+6.50",  changePercent:2.12,  volume:"1.5M" },
-  { symbol:"HBL",   name:"Habib Bank Ltd",     sector:"Banking",    currentPrice:"178.90",   change:"-1.80",  changePercent:-1.00, volume:"2.1M" },
-  { symbol:"PSO",   name:"Pakistan State Oil", sector:"Energy",     currentPrice:"389.60",   change:"+8.30",  changePercent:2.17,  volume:"760K" },
-  { symbol:"UBL",   name:"United Bank Ltd",    sector:"Banking",    currentPrice:"245.15",   change:"-3.10",  changePercent:-1.25, volume:"1.1M" },
-  { symbol:"MARI",  name:"Mari Petroleum Co.", sector:"Energy",     currentPrice:"2,456.00", change:"+42.00", changePercent:1.74,  volume:"320K" },
-];
-
 const CAT_COLORS = {
   Fundamental:"#EEF2FF", Technical:"#ECFDF5", Valuation:"#FFF7ED",
   Macro:"#F0F9FF", Sentiment:"#FDF4FF", "Price Action":"#FEFCE8", Target:"#F0FDF4",
@@ -46,12 +35,13 @@ const CAT_COLORS = {
 
 /* ─── Colour tokens ─── */
 const T = {
-  bg:"#F7F6F2", card:"#FFF", border:"rgba(0,0,0,0.08)",
-  text:"#1A1918", muted:"#6B6560", light:"#A09B96",
-  buy:"#15803D", buyBg:"#F0FDF4", buyBd:"#BBF7D0",
-  sell:"#B91C1C", sellBg:"#FEF2F2", sellBd:"#FECACA",
-  hold:"#B45309", holdBg:"#FFFBEB", holdBd:"#FDE68A",
-  nav:"#1A1918", navTxt:"#F7F6F2",
+  bg:"#F6F4EF", card:"#FFFFFF", border:"rgba(26,25,24,0.10)", hair:"rgba(26,25,24,0.06)",
+  text:"#1A1918", muted:"#6B655F", light:"#A8A29B",
+  accent:"#0E7A5F", accentSoft:"#E7F2ED",
+  buy:"#0F7B43", buyBg:"#EFF8F1", buyBd:"#C6E7D0",
+  sell:"#B4231C", sellBg:"#FBF0EF", sellBd:"#F0CFCC",
+  hold:"#9A6309", holdBg:"#FBF5E9", holdBd:"#EEDDB8",
+  nav:"#15140F", navTxt:"#F6F4EF",
 };
 
 /* ─── Signal badge ─── */
@@ -70,6 +60,40 @@ function Badge({ sig, lg }) {
       background:s.bg, color:s.tc,
       fontSize: lg ? 13 : 11, fontWeight:700, letterSpacing:"0.07em",
     }}>{s.i} {sig}</span>
+  );
+}
+
+/* ─── Circular score gauge ─── */
+function ScoreRing({ score, total = 23, color, size = 96 }) {
+  const r = (size - 10) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(1, score / total));
+  return (
+    <div style={{ position:"relative", width:size, height:size, flexShrink:0 }}>
+      <svg width={size} height={size} style={{ transform:"rotate(-90deg)" }}>
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(26,25,24,0.08)" strokeWidth="6" />
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="6"
+          strokeLinecap="round" strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct)}
+          style={{ transition:"stroke-dashoffset .9s cubic-bezier(.22,.61,.36,1)" }} />
+      </svg>
+      <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center" }}>
+        <span style={{ fontSize:size*0.3, fontWeight:700, color:T.text, lineHeight:1 }}>{score}</span>
+        <span style={{ fontSize:size*0.12, color:T.light, marginTop:2 }}>of {total}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Brand mark ─── */
+function Mark({ size = 30 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden>
+      <circle cx="16" cy="16" r="13.5" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.2" />
+      <circle cx="16" cy="16" r="8" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.2" />
+      <path d="M16 16 L25 8.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="16" cy="16" r="2.4" fill={T.accent} />
+    </svg>
   );
 }
 
@@ -214,26 +238,24 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
             </div>
           </div>
         </div>
-        {/* Score bar */}
-        <div style={{ background:T.bg, borderRadius:10, padding:"14px 18px" }}>
-          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
-            <span style={{ fontSize:12, fontWeight:600, color:T.text }}>Checklist score</span>
-            <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-              <span style={{ fontSize:22, fontWeight:700, color:barColor }}>
-                {score}<span style={{ fontSize:13, fontWeight:400, color:T.muted }}>/23</span>
-              </span>
+        {/* Score */}
+        <div style={{ background:T.bg, borderRadius:10, padding:"16px 18px", display:"flex", alignItems:"center", gap:18 }}>
+          <ScoreRing score={score} total={23} color={barColor} size={92} />
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:8, marginBottom:9 }}>
+              <span style={{ fontSize:12, fontWeight:600, color:T.text, letterSpacing:".02em" }}>Checklist score</span>
               <span style={{
-                padding:"3px 10px", borderRadius:6, fontSize:11, fontWeight:700,
+                padding:"3px 10px", borderRadius:6, fontSize:11, fontWeight:700, letterSpacing:".02em",
                 background:pass?T.buyBg:T.sellBg, color:pass?T.buy:T.sell,
                 border:`1px solid ${pass?T.buyBd:T.sellBd}`,
-              }}>{pass ? "✓ QUALIFIED (≥15)" : "✗ NOT QUALIFIED (<15)"}</span>
+              }}>{pass ? "✓ QUALIFIED · ≥15" : "✗ NOT QUALIFIED · <15"}</span>
             </div>
-          </div>
-          <div style={{ background:T.border, borderRadius:99, height:7, overflow:"hidden" }}>
-            <div style={{ height:"100%", borderRadius:99, width:`${pct}%`, background:barColor, transition:"width .7s ease" }}/>
-          </div>
-          <div style={{ fontSize:11, color:T.light, marginTop:5 }}>
-            Minimum 15 of 23 criteria must be met to generate a BUY or SELL signal
+            <div style={{ background:T.hair, borderRadius:99, height:7, overflow:"hidden" }}>
+              <div style={{ height:"100%", borderRadius:99, width:`${pct}%`, background:barColor, transition:"width .9s cubic-bezier(.22,.61,.36,1)" }}/>
+            </div>
+            <div style={{ fontSize:11, color:T.light, marginTop:7, lineHeight:1.5 }}>
+              A minimum of 15 / 23 criteria must be met to generate a BUY or SELL signal.
+            </div>
           </div>
         </div>
       </div>
@@ -368,28 +390,33 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
 /* ═══════════════ MAIN PAGE ═══════════════ */
 export default function PSXRadar() {
   const [page,        setPage]       = useState("home");
-  const [stocks,      setStocks]     = useState(FALLBACK);
+  const [stocks,      setStocks]     = useState([]);
   const [loading,     setLoading]    = useState(true);
+  const [moversErr,   setMoversErr]  = useState("");
   const [ticker,      setTicker]     = useState(null);
   const [analysis,    setAnalysis]   = useState(null);
   const [loadingA,    setLoadingA]   = useState(false);
   const [analyzeErr,  setAnalyzeErr] = useState(null);
   const [query,       setQuery]      = useState("");
-  const [banner,      setBanner]     = useState("");
 
   useEffect(() => { fetchMovers(); }, []);
 
   async function fetchMovers() {
     setLoading(true);
-    setBanner("");
+    setMoversErr("");
     try {
       const res  = await fetch("/api/movers");
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed");
-      if (Array.isArray(data) && data.length) setStocks(data);
-      else setBanner("Showing cached data — live fetch returned empty.");
+      if (!res.ok) throw new Error(data.error || "Failed to load live data");
+      if (Array.isArray(data) && data.length) {
+        setStocks(data);
+      } else {
+        setStocks([]);
+        throw new Error("Live data returned empty. Please try again shortly.");
+      }
     } catch (e) {
-      setBanner(`Could not load live data: ${e.message}. Showing cached KSE-100 stocks.`);
+      setStocks([]);
+      setMoversErr(e.message || "Could not reach the live data source.");
     }
     setLoading(false);
   }
@@ -401,7 +428,8 @@ export default function PSXRadar() {
     setAnalyzeErr(null);
     setLoadingA(true);
     try {
-      const res  = await fetch(`/api/analyze?symbol=${encodeURIComponent(stock.symbol)}`);
+      const sectorQ = stock.sector && stock.sector !== "PSX" ? `&sector=${encodeURIComponent(stock.sector)}` : "";
+      const res  = await fetch(`/api/analyze?symbol=${encodeURIComponent(stock.symbol)}${sectorQ}`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Analysis failed");
       setAnalysis(data);
@@ -440,68 +468,68 @@ export default function PSXRadar() {
           padding:"0 20px", display:"flex", alignItems:"center",
           justifyContent:"space-between",
           position:"sticky", top:0, zIndex:200,
+          borderBottom:"1px solid rgba(255,255,255,.06)",
         }}>
           <div style={{ display:"flex", alignItems:"center", gap:14 }}>
             {page === "analysis" && (
               <button className="btn-ghost" onClick={() => { setPage("home"); setAnalysis(null); }}
-                style={{ background:"rgba(255,255,255,.1)", border:"none", color:"white", padding:"6px 12px", borderRadius:6, cursor:"pointer", fontSize:12, transition:"background .18s" }}>
+                style={{ background:"rgba(255,255,255,.1)", border:"none", color:"white", padding:"7px 13px", borderRadius:7, cursor:"pointer", fontSize:12 }}>
                 ← Back
               </button>
             )}
-            <div>
-              <div style={{ fontFamily:"'Playfair Display',serif", fontSize:19, fontWeight:700, letterSpacing:"-0.01em" }}>
-                PSX Radar
-              </div>
-              <div style={{ fontSize:9, opacity:.4, letterSpacing:".18em", textTransform:"uppercase" }}>
-                KSE-100 · Signal Intelligence
+            <div style={{ display:"flex", alignItems:"center", gap:11, color:T.navTxt }}>
+              <Mark size={30} />
+              <div>
+                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:19, fontWeight:700, letterSpacing:"-0.01em", lineHeight:1.05 }}>
+                  PSX Radar
+                </div>
+                <div style={{ fontSize:9, opacity:.42, letterSpacing:".18em", textTransform:"uppercase", marginTop:2 }}>
+                  KSE-100 · Signal Intelligence
+                </div>
               </div>
             </div>
           </div>
-          <div style={{ display:"flex", alignItems:"center", gap:14 }}>
-            <span style={{ fontSize:10, opacity:.35, letterSpacing:".05em" }}>Powered by Yahoo Finance · Free</span>
-            <span style={{ fontSize:11, opacity:.45 }}>{dateStr}</span>
+          <div style={{ display:"flex", alignItems:"center", gap:16 }}>
+            <span style={{ fontSize:10, opacity:.38, letterSpacing:".04em" }}>Powered by Yahoo Finance · Free</span>
+            <span style={{ fontSize:11, opacity:.5, paddingLeft:16, borderLeft:"1px solid rgba(255,255,255,.12)" }}>{dateStr}</span>
           </div>
         </nav>
 
         <main style={{ maxWidth:1180, margin:"0 auto", padding:"22px 16px 48px" }}>
 
-          {banner && (
-            <div style={{
-              background:T.holdBg, border:`1px solid ${T.holdBd}`, borderRadius:8,
-              padding:"9px 14px", marginBottom:16, fontSize:12, color:"#7C5B00",
-              display:"flex", justifyContent:"space-between", alignItems:"center",
-            }}>
-              <span>⚠ {banner}</span>
-              <button onClick={() => setBanner("")} style={{ background:"none", border:"none", cursor:"pointer", fontSize:15, color:"#7C5B00", lineHeight:1 }}>×</button>
-            </div>
-          )}
-
           {/* ── HOME ── */}
           {page === "home" && (
             <>
               {/* Hero */}
-              <div style={{ marginBottom:26 }}>
-                <h2 style={{ fontFamily:"'Playfair Display',serif", fontSize:28, color:T.text, marginBottom:6, letterSpacing:"-0.02em" }}>
+              <div className="rise" style={{ marginBottom:26 }}>
+                <div style={{ display:"inline-flex", alignItems:"center", gap:7, marginBottom:12,
+                  padding:"4px 11px", borderRadius:99, background:T.accentSoft, border:`1px solid ${T.buyBd}` }}>
+                  <span style={{ width:7, height:7, borderRadius:"50%", background:T.accent, boxShadow:`0 0 0 3px ${T.accentSoft}` }}/>
+                  <span style={{ fontSize:11, fontWeight:600, color:T.accent, letterSpacing:".04em" }}>Live PSX data · no API key</span>
+                </div>
+                <h2 style={{ fontFamily:"'Playfair Display',serif", fontSize:34, color:T.text, marginBottom:8, letterSpacing:"-0.025em", lineHeight:1.1 }}>
                   KSE-100 Signal Radar
                 </h2>
-                <p style={{ fontSize:14, color:T.muted, maxWidth:540 }}>
-                  Every stock scanned against a 23-point checklist — fundamentals, technicals, and sentiment.
-                  Score ≥ 15/23 generates a signal. <strong style={{ color:T.text }}>Completely free.</strong>
+                <p style={{ fontSize:15, color:T.muted, maxWidth:560, lineHeight:1.6 }}>
+                  Every stock is scanned against a 23-point checklist spanning fundamentals, technicals and
+                  sentiment. A score of <strong style={{ color:T.text }}>15 / 23 or higher</strong> generates a
+                  BUY or SELL signal — otherwise it&apos;s a HOLD.
                 </p>
               </div>
 
               {/* Search bar */}
               <div style={{ display:"flex", gap:10, marginBottom:28, flexWrap:"wrap" }}>
                 <input
+                  className="field"
                   value={query}
                   onChange={e => setQuery(e.target.value)}
                   onKeyDown={e => e.key === "Enter" && searchStock()}
                   placeholder="Enter any PSX ticker  (e.g. LUCK, OGDC, MCB, ENGRO, HBL, ATRL…)"
                   style={{
-                    flex:1, minWidth:220, padding:"10px 16px",
-                    borderRadius:8, border:`0.5px solid ${T.border}`,
+                    flex:1, minWidth:220, padding:"11px 16px",
+                    borderRadius:9, border:`1px solid ${T.border}`,
                     fontSize:14, background:T.card, color:T.text,
-                    outline:"none", fontFamily:"inherit",
+                    outline:"none", fontFamily:"inherit", transition:"border-color .18s, box-shadow .18s",
                   }}
                 />
                 <button className="btn-dark" onClick={searchStock} disabled={!query.trim()}
@@ -520,14 +548,46 @@ export default function PSXRadar() {
               </div>
 
               {/* Top movers */}
-              <div style={{ marginBottom:14 }}>
-                <div style={{ fontSize:12, color:T.muted, letterSpacing:".06em", textTransform:"uppercase", fontWeight:500, marginBottom:4 }}>
-                  Today's top movers
+              <div style={{ display:"flex", alignItems:"baseline", justifyContent:"space-between", gap:12, marginBottom:14 }}>
+                <div style={{ fontSize:12, color:T.muted, letterSpacing:".08em", textTransform:"uppercase", fontWeight:600 }}>
+                  Today&apos;s top movers
                 </div>
+                <span style={{ fontSize:11, color:T.light }}>
+                  {loading ? "Updating…" : moversErr ? "Live feed unavailable" : `${stocks.length} stocks · sorted by % move`}
+                </span>
               </div>
-              <div className="stocks-grid" style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:14, marginBottom:32 }}>
-                {loading ? [...Array(8)].map((_,i) => <Skeleton key={i}/>) : stocks.map((s,i) => <StockCard key={i} s={s} onAnalyze={analyze}/>)}
-              </div>
+
+              {loading ? (
+                <div className="stocks-grid" style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:14, marginBottom:32 }}>
+                  {[...Array(8)].map((_,i) => <Skeleton key={i}/>)}
+                </div>
+              ) : moversErr ? (
+                <div style={{
+                  background:T.card, border:`1px solid ${T.sellBd}`, borderRadius:12,
+                  padding:"40px 24px", marginBottom:32, textAlign:"center",
+                }}>
+                  <div style={{ fontSize:28, marginBottom:12 }}>⚠</div>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontSize:17, color:T.text, marginBottom:8 }}>
+                    Live market data is unavailable
+                  </div>
+                  <div style={{ fontSize:13, color:T.muted, maxWidth:440, margin:"0 auto 20px", lineHeight:1.6 }}>
+                    {moversErr} No cached or sample prices are shown — only verified live data.
+                  </div>
+                  <button className="btn-dark" onClick={fetchMovers} style={{
+                    padding:"10px 22px", borderRadius:8, border:"none",
+                    background:T.nav, color:T.navTxt, cursor:"pointer",
+                    fontSize:13, fontWeight:500, fontFamily:"inherit",
+                  }}>↻ Try again</button>
+                </div>
+              ) : (
+                <div className="stocks-grid" style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:14, marginBottom:32 }}>
+                  {stocks.map((s,i) => (
+                    <div key={i} className="rise" style={{ animationDelay:`${i*45}ms` }}>
+                      <StockCard s={s} onAnalyze={analyze}/>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Info panel */}
               <div style={{ background:T.card, borderRadius:12, padding:"18px 22px", border:`0.5px solid ${T.border}` }}>
@@ -556,13 +616,30 @@ export default function PSXRadar() {
 
           {/* ── ANALYSIS ── */}
           {page === "analysis" && (
-            <AnalysisPage
-              ticker={ticker} analysis={analysis}
-              loading={loadingA} error={analyzeErr}
-              onRetry={() => ticker && analyze(ticker)}
-            />
+            <div className="fade">
+              <AnalysisPage
+                ticker={ticker} analysis={analysis}
+                loading={loadingA} error={analyzeErr}
+                onRetry={() => ticker && analyze(ticker)}
+              />
+            </div>
           )}
         </main>
+
+        {/* Footer */}
+        <footer style={{ borderTop:`1px solid ${T.border}`, background:T.card }}>
+          <div style={{ maxWidth:1180, margin:"0 auto", padding:"22px 16px", display:"flex", flexWrap:"wrap", gap:14, justifyContent:"space-between", alignItems:"center" }}>
+            <div style={{ display:"flex", alignItems:"center", gap:10, color:T.text }}>
+              <Mark size={22} />
+              <span style={{ fontFamily:"'Playfair Display',serif", fontSize:14, fontWeight:600 }}>PSX Radar</span>
+              <span style={{ fontSize:11, color:T.light }}>· KSE-100 Signal Intelligence</span>
+            </div>
+            <p style={{ fontSize:11, color:T.light, maxWidth:560, lineHeight:1.6, margin:0 }}>
+              For educational and informational purposes only — not financial advice. Data is sourced from public
+              Yahoo Finance endpoints and may be delayed or inaccurate. Always do your own research before trading.
+            </p>
+          </div>
+        </footer>
       </div>
     </>
   );
