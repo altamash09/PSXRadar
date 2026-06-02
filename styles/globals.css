@@ -1,18 +1,44 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { background: #F7F6F2; }
+
+html, body {
+  background: #F6F4EF;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: #0E7A5F; color: #fff; }
+
+/* Tabular figures for all numeric/price text — keeps columns aligned. */
+body { font-variant-numeric: tabular-nums; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes shim { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
-.btn-dark:hover  { opacity: .82 !important; }
-.btn-ghost:hover { background: #EEEDE8 !important; }
+.rise { animation: rise .45s cubic-bezier(.22,.61,.36,1) both; }
+.fade { animation: fade .5s ease both; }
+
+.btn-dark  { transition: transform .15s ease, box-shadow .18s ease, opacity .18s ease; }
+.btn-dark:hover  { opacity: .9; transform: translateY(-1px); box-shadow: 0 6px 18px rgba(21,20,15,.18); }
+.btn-dark:active { transform: translateY(0); }
+.btn-ghost { transition: background .18s ease, border-color .18s ease; }
+.btn-ghost:hover { background: #EEEDE8; }
+
+.field:focus { border-color: #0E7A5F !important; box-shadow: 0 0 0 3px rgba(14,122,95,.12); }
+
+/* Custom scrollbar */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: rgba(26,25,24,.18); border-radius: 99px; border: 3px solid #F6F4EF; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(26,25,24,.3); }
 
 @media (max-width: 900px) {
   .analysis-grid { grid-template-columns: 1fr !important; }
   .stocks-grid   { grid-template-columns: repeat(2, 1fr) !important; }
 }
-@media (max-width: 500px) {
+@media (max-width: 540px) {
   .stocks-grid { grid-template-columns: 1fr !important; }
 }

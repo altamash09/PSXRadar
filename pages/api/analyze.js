@@ -1,10 +1,10 @@
 // pages/api/analyze.js
 // ZERO npm dependencies — native fetch only.
-// Price data: Yahoo Finance v8 chart → Stooq CSV fallback
-// Fundamentals: Yahoo Finance v7 quote (best-effort, gracefully skipped if blocked)
+// Price history : Yahoo Finance v8 chart (open endpoint)
+// Fundamentals  : Yahoo Finance v7 quote (cookie + crumb authenticated)
 
-import { yahooChart, yahooQuote, stooqHistory } from "../../lib/fetch";
-import { sma, ema, rsi, annualizedVolatility, avgOf, fmt, fmtVol, SECTOR_PE } from "../../lib/indicators";
+import { yahooChart, yahooQuote } from "../../lib/fetch";
+import { sma, ema, rsi, annualizedVolatility, avgOf, fmt, fmtVol, SECTOR_PE, SECTOR_BY_SYMBOL } from "../../lib/indicators";
 
 export default async function handler(req, res) {
   res.setHeader("Content-Type", "application/json");
@@ -14,11 +14,14 @@ export default async function handler(req, res) {
   const sym = symbol.toUpperCase().replace(/\.KA$/i, "");
 
   try {
-    // ── Step 1: Get price history (Yahoo first, Stooq fallback) ─────────────
+    // ── Step 1: Price history + fundamentals (fetched in parallel) ──────────
     let closes=[], highs=[], lows=[], volumes=[], currentPrice=null, stockName=sym;
     let priceSource = "unknown";
 
-    const yhChart = await yahooChart(sym, "2y");
+    const [yhChart, fundQ] = await Promise.all([
+      yahooChart(sym, "2y"),
+      yahooQuote(sym).catch(() => null),
+    ]);
 
     if (yhChart) {
       priceSource = "yahoo";
@@ -32,32 +35,21 @@ export default async function handler(req, res) {
     }
 
     if (closes.length < 30) {
-      // Fallback to Stooq
-      try {
-        priceSource = "stooq";
-        const rows = await stooqHistory(sym);
-        closes  = rows.map(r => r.close);
-        highs   = rows.map(r => r.high);
-        lows    = rows.map(r => r.low);
-        volumes = rows.map(r => r.volume);
-        currentPrice = closes.at(-1);
-      } catch (stooqErr) {
-        throw new Error(
-          `Could not fetch data for "${sym}" from Yahoo Finance or Stooq. ` +
-          `Please verify it is a valid PSX ticker (e.g. LUCK, OGDC, MCB, HBL).`
-        );
-      }
+      throw new Error(
+        `Could not fetch enough price history for "${sym}" from Yahoo Finance. ` +
+        `Please verify it is a valid PSX ticker (e.g. LUCK, OGDC, MCB, HBL).`
+      );
     }
 
-    // ── Step 2: Get fundamentals (Yahoo Finance v7, best-effort) ─────────────
-    let fundQ = null;
-    try { fundQ = await yahooQuote(sym); } catch { /* graceful skip */ }
+    if (fundQ?.longName || fundQ?.shortName) stockName = fundQ.longName || fundQ.shortName;
 
-    // Merge: if Yahoo chart has better current price, use it
-    if (fundQ?.regularMarketPrice) currentPrice = fundQ.regularMarketPrice;
-
-    const price = currentPrice ?? closes.at(-1);
+    // The chart close series is the canonical price. Yahoo's quote
+    // regularMarketPrice is corrupt for .KA tickers (wrong scale), so we ignore
+    // it and use the latest close — which is consistent with the moving
+    // averages, 52-week range and the rest of the technical data.
+    const price = closes.at(-1) ?? currentPrice;
     if (!price) throw new Error(`No price data available for ${sym}`);
+    currentPrice = price;
 
     // ── Step 3: Technical indicators ─────────────────────────────────────────
     const ma50  = sma(closes, 50)  ?? fundQ?.fiftyDayAverage    ?? null;
@@ -87,18 +79,24 @@ export default async function handler(req, res) {
     // Fear score
     const fearScore = Math.min(100, Math.round(annualizedVolatility(closes, 20) * 100));
 
-    // ── Step 4: Fundamentals from Yahoo (may be null if blocked) ─────────────
-    const pe        = fundQ?.trailingPE      ?? null;
-    const fwdPE     = fundQ?.forwardPE       ?? null;
+    // ── Step 4: Fundamentals from Yahoo ──────────────────────────────────────
+    // Per-share figures (EPS, book value, dividend rate) are scale-independent
+    // and reliable. Yahoo's ratio fields (trailingPE, priceToBook, forwardPE)
+    // are derived from the CORRUPT regularMarketPrice, so we recompute them
+    // ourselves against the canonical close price.
     const eps       = fundQ?.epsTrailingTwelveMonths ?? null;
-    const fwdEps    = fundQ?.epsForward      ?? null;
+    let   fwdEps    = fundQ?.epsForward      ?? null;
+    // Guard against Yahoo's occasionally garbage forward EPS for PSX.
+    if (eps != null && fwdEps != null && (fwdEps > eps * 3 || fwdEps < eps * 0.2)) fwdEps = null;
     const bookVal   = fundQ?.bookValue       ?? null;
-    const p2b       = fundQ?.priceToBook     ?? null;
+    const pe        = eps != null && eps > 0      ? price / eps      : null;
+    const fwdPE     = fwdEps != null && fwdEps > 0 ? price / fwdEps  : null;
+    const p2b       = bookVal != null && bookVal > 0 ? price / bookVal : null;
     const annualDiv = fundQ?.trailingAnnualDividendRate ?? fundQ?.dividendRate ?? 0;
-    const divYield  = fundQ?.dividendYield != null ? (fundQ.dividendYield * 100).toFixed(2) : null;
+    const divYield  = (annualDiv > 0 && price) ? (annualDiv / price * 100).toFixed(2) : null;
     const w52H      = fundQ?.fiftyTwoWeekHigh ?? (closes.length > 20 ? Math.max(...closes.slice(-252)) : null);
     const w52L      = fundQ?.fiftyTwoWeekLow  ?? (closes.length > 20 ? Math.min(...closes.slice(-252)) : null);
-    const sector    = fundQ?.sector ?? null;
+    const sector    = fundQ?.sector ?? SECTOR_BY_SYMBOL[sym] ?? (req.query.sector && req.query.sector !== "PSX" ? req.query.sector : null);
     const benchPE   = SECTOR_PE[sector] ?? 12;
     const w52Avg    = w52H && w52L ? (w52H + w52L) / 2 : null;
     const pctFrom52H = w52H ? (price - w52H) / w52H * 100 : null;
@@ -216,14 +214,22 @@ export default async function handler(req, res) {
     const stStrat   = stSig==="BUY"?`Enter above Rs ${fmt(PP)}, target Rs ${stTarget}, stop Rs ${stStop}. Hold while above MA50 (Rs ${fmt(ma50)}).`:stSig==="SELL"?`Reduce below S1 Rs ${fmt(S1)}, target Rs ${stTarget}, stop Rs ${stStop}.`:`Score ${score}/23 below 15. Wait for MA crossover or RSI improvement.`;
     const ltStrat   = ltSig==="BUY"?`Accumulate near MA200 (Rs ${fmt(ma200??price*0.85)}). Target Rs ${ltTarget}, stop Rs ${ltStop}.`:ltSig==="SELL"?`Avoid — below MA200. Target Rs ${ltTarget}.`:`Wait for 15+ checklist criteria.`;
 
+    // Day change is computed from the canonical close series (quote change
+    // fields are on the corrupt price scale and unusable for .KA tickers).
+    const prevClose = closes.at(-2) ?? null;
+    const chgVal    = prevClose != null ? price - prevClose : null;
+    const chgPctVal = prevClose ? (price / prevClose - 1) * 100 : null;
+    const volVal    = volumes.at(-1) ?? fundQ?.averageDailyVolume3Month ?? null;
+
     res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate=1800");
     return res.status(200).json({
       info: {
         sym, name:stockName,
-        price:fmt(price), chg:fmt(fundQ?.regularMarketChange),
-        chgPct:fmt(fundQ?.regularMarketChangePercent,2),
-        sector:sector??"—", vol:fmtVol(fundQ?.regularMarketVolume),
+        price:fmt(price), chg:fmt(chgVal),
+        chgPct:fmt(chgPctVal,2),
+        sector:sector??"—", vol:fmtVol(volVal),
         dataSource:priceSource,
+        hasFundamentals: hasFund,
       },
       items, score, pass, stSig, ltSig,
       stTarget, stStop, ltTarget, ltStop,

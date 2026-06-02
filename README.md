@@ -48,6 +48,7 @@ npm run dev
 ```
 psx-radar/
 ├── lib/
+│   ├── fetch.js             # Yahoo Finance data layer (crumb auth + chart)
 │   └── indicators.js        # SMA, EMA, RSI, volatility helpers (shared)
 ├── pages/
 │   ├── _app.js
@@ -66,15 +67,31 @@ psx-radar/
 
 | Checklist item | Data source |
 |---|---|
-| P/E ratio, EPS, Book value, Dividend | Yahoo Finance quote API |
+| Price, day change, volume | Yahoo Finance **v8 chart** close series |
 | MA50, MA100, MA200 | Calculated from 2-year OHLCV history |
 | RSI, Bull/Bear power | Calculated from price data |
 | Pivot point, Support/Resistance | Calculated from previous session H/L/C |
 | Volume trend | Calculated from rolling averages |
 | Fear index | Annualised volatility (calculated) |
-| 52-week High/Low | Yahoo Finance quote API |
+| 52-week High/Low | Yahoo Finance quote (verified against history) |
+| EPS, Book value, Dividend rate | Yahoo Finance **v7 quote** (cookie + crumb auth) |
+| P/E, P/B, Dividend yield | **Recomputed locally** from the canonical price |
 | Director/CEO report | Manual — links to psx.com.pk |
 | Retained earnings, Cashflow | Manual — requires PSX annual report |
 
-Items 3 and 6 (retained earnings, cashflow) require manual review
-of PSX quarterly/annual reports. The portal flags these clearly.
+### Data integrity notes (important)
+
+Yahoo's public endpoints have two quirks for Karachi (`.KA`) listings that
+this app explicitly works around:
+
+1. **The v7 `quote` API requires a cookie + crumb handshake** (otherwise it
+   returns `401 Unauthorized`). `lib/fetch.js` performs that handshake once and
+   caches the crumb.
+2. **`quote.regularMarketPrice` is corrupt for `.KA` tickers** — it sits on a
+   different scale than every other field (52-week range, moving averages, the
+   chart series). The app therefore treats the **chart close series** as the
+   single source of truth for price and recomputes P/E, P/B and dividend yield
+   from it, so all valuation ratios stay internally consistent.
+
+Items 3 and 6 (retained earnings, cashflow) require manual review of PSX
+quarterly/annual reports. The portal flags these clearly.
