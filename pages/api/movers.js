@@ -1,57 +1,64 @@
 // pages/api/movers.js
-// Free: fetches live PSX quotes from Yahoo Finance — no API key required.
+// Uses yahoo-finance2 package which handles Yahoo's cookie/crumb auth
+// automatically — this is why raw fetch fails from Vercel but this works.
 
+import yahooFinance from "yahoo-finance2";
 import { fmtVol, fmt } from "../../lib/indicators";
 
-// Major KSE-100 constituents (PSX tickers use .KA suffix on Yahoo Finance)
+// Suppress yahoo-finance2 validation warnings for non-US stocks
+yahooFinance.setGlobalConfig({ validation: { logErrors: false } });
+
 const KSE100 = [
   "LUCK","OGDC","MCB","ENGRO","HBL","PSO","UBL","MARI",
   "EFERT","FFC","HUBC","POL","PPL","TRG","BAFL","NBP",
   "MEBL","BAHL","FCCL","DGKC","MLCF","PIOC","EPCL","ICI",
-  "SEARL","SSGC","SNGP","KAPCO","KOHC","KEL","MTL","ISIL",
-  "ACPL","AGTL","ATRL","BATA","COLG","DAWH","DFML","FABL",
+  "SEARL","SSGC","SNGP","KAPCO","KOHC","KEL","MTL","ATRL",
+  "ACPL","AGTL","COLG","DAWH","BATA","ISIL","PIBTL","FABL",
 ];
 
-const YAHOO_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-  "Accept": "application/json, text/plain, */*",
-  "Accept-Language": "en-US,en;q=0.9",
-  "Origin": "https://finance.yahoo.com",
-  "Referer": "https://finance.yahoo.com/",
-};
-
 export default async function handler(req, res) {
-  // Allow only GET
   if (req.method !== "GET") return res.status(405).end();
 
   try {
-    const symbols = KSE100.map(s => `${s}.KA`).join(",");
-    const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbols)}&fields=symbol,longName,shortName,regularMarketPrice,regularMarketChange,regularMarketChangePercent,regularMarketVolume,sector,industry`;
+    // Fetch all in parallel — individual failures are caught and skipped
+    const results = await Promise.allSettled(
+      KSE100.map(sym =>
+        yahooFinance.quote(`${sym}.KA`, {
+          fields: [
+            "symbol","longName","shortName","regularMarketPrice",
+            "regularMarketChange","regularMarketChangePercent",
+            "regularMarketVolume","sector","industry",
+          ],
+        }, { validateResult: false })
+      )
+    );
 
-    const response = await fetch(url, { headers: YAHOO_HEADERS });
-    if (!response.ok) throw new Error(`Yahoo Finance returned ${response.status}`);
+    const quotes = results
+      .filter(r => r.status === "fulfilled" && r.value?.regularMarketPrice != null)
+      .map(r => r.value);
 
-    const data = await response.json();
-    const quotes = data?.quoteResponse?.result ?? [];
+    if (quotes.length === 0) {
+      throw new Error("Yahoo Finance returned no data. Please try again in a moment.");
+    }
 
-    // Sort by absolute % change — biggest movers first
     const movers = quotes
-      .filter(q => q.regularMarketPrice != null && q.regularMarketChangePercent != null)
-      .sort((a, b) => Math.abs(b.regularMarketChangePercent) - Math.abs(a.regularMarketChangePercent))
+      .sort((a, b) =>
+        Math.abs(b.regularMarketChangePercent || 0) -
+        Math.abs(a.regularMarketChangePercent || 0)
+      )
       .slice(0, 8)
       .map(q => ({
-        symbol:        q.symbol.replace(".KA", ""),
+        symbol:        q.symbol.replace(/\.KA$/i, ""),
         name:          q.longName || q.shortName || q.symbol,
         sector:        q.sector || q.industry || "PSX",
         currentPrice:  fmt(q.regularMarketPrice),
-        change:        q.regularMarketChange >= 0
+        change:        (q.regularMarketChange || 0) >= 0
                          ? `+${fmt(q.regularMarketChange)}`
                          : String(fmt(q.regularMarketChange)),
         changePercent: fmt(q.regularMarketChangePercent, 2),
         volume:        fmtVol(q.regularMarketVolume),
       }));
 
-    // Cache for 5 min on CDN
     res.setHeader("Cache-Control", "s-maxage=300, stale-while-revalidate=600");
     return res.status(200).json(movers);
 

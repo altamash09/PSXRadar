@@ -130,7 +130,7 @@ function StockCard({ s, onAnalyze }) {
 }
 
 /* ─── Analysis page ─── */
-function AnalysisPage({ ticker, analysis, loading }) {
+function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
   if (loading) return (
     <div style={{ textAlign:"center", padding:"88px 20px" }}>
       <div style={{
@@ -144,6 +144,32 @@ function AnalysisPage({ ticker, analysis, loading }) {
       <div style={{ fontSize:13, color:T.muted }}>
         Fetching live PSX data from Yahoo Finance · Computing 23-point checklist…
       </div>
+    </div>
+  );
+
+  if (error) return (
+    <div style={{ textAlign:"center", padding:"80px 20px" }}>
+      <div style={{ fontSize:32, marginBottom:16 }}>⚠</div>
+      <div style={{ fontFamily:"'Playfair Display',serif", fontSize:18, color:T.text, marginBottom:10 }}>
+        Analysis failed for {ticker?.symbol}
+      </div>
+      <div style={{
+        maxWidth:480, margin:"0 auto 24px",
+        padding:"12px 18px", background:T.sellBg,
+        border:`1px solid ${T.sellBd}`, borderRadius:8,
+        fontSize:13, color:T.sell, lineHeight:1.6,
+      }}>
+        {error}
+      </div>
+      <div style={{ fontSize:12, color:T.muted, marginBottom:20, maxWidth:420, margin:"0 auto 20px", lineHeight:1.7 }}>
+        This usually means the ticker isn't recognised on PSX/Yahoo Finance, or
+        there's a temporary data issue. Check the symbol and try again.
+      </div>
+      <button onClick={onRetry} style={{
+        padding:"10px 24px", borderRadius:8, border:"none",
+        background:T.nav, color:T.navTxt, cursor:"pointer",
+        fontSize:13, fontWeight:500, fontFamily:"inherit",
+      }}>Retry →</button>
     </div>
   );
 
@@ -341,14 +367,15 @@ function AnalysisPage({ ticker, analysis, loading }) {
 
 /* ═══════════════ MAIN PAGE ═══════════════ */
 export default function PSXRadar() {
-  const [page,   setPage]   = useState("home");
-  const [stocks, setStocks] = useState(FALLBACK);
-  const [loading,setLoading]= useState(true);
-  const [ticker, setTicker] = useState(null);
-  const [analysis,setAnalysis]=useState(null);
-  const [loadingA,setLoadingA]=useState(false);
-  const [query,  setQuery]  = useState("");
-  const [banner, setBanner] = useState("");
+  const [page,        setPage]       = useState("home");
+  const [stocks,      setStocks]     = useState(FALLBACK);
+  const [loading,     setLoading]    = useState(true);
+  const [ticker,      setTicker]     = useState(null);
+  const [analysis,    setAnalysis]   = useState(null);
+  const [loadingA,    setLoadingA]   = useState(false);
+  const [analyzeErr,  setAnalyzeErr] = useState(null);
+  const [query,       setQuery]      = useState("");
+  const [banner,      setBanner]     = useState("");
 
   useEffect(() => { fetchMovers(); }, []);
 
@@ -360,9 +387,9 @@ export default function PSXRadar() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
       if (Array.isArray(data) && data.length) setStocks(data);
-      else setBanner("Live data unavailable — showing cached KSE-100 data.");
-    } catch {
-      setBanner("Yahoo Finance unavailable — showing cached KSE-100 data.");
+      else setBanner("Showing cached data — live fetch returned empty.");
+    } catch (e) {
+      setBanner(`Could not load live data: ${e.message}. Showing cached KSE-100 stocks.`);
     }
     setLoading(false);
   }
@@ -371,6 +398,7 @@ export default function PSXRadar() {
     setTicker(stock);
     setPage("analysis");
     setAnalysis(null);
+    setAnalyzeErr(null);
     setLoadingA(true);
     try {
       const res  = await fetch(`/api/analyze?symbol=${encodeURIComponent(stock.symbol)}`);
@@ -378,7 +406,7 @@ export default function PSXRadar() {
       if (!res.ok) throw new Error(data.error || "Analysis failed");
       setAnalysis(data);
     } catch (e) {
-      setBanner(`Analysis failed: ${e.message}`);
+      setAnalyzeErr(e.message);
     }
     setLoadingA(false);
   }
@@ -400,7 +428,7 @@ export default function PSXRadar() {
     <>
       <Head>
         <title>PSX Radar — KSE-100 Signal Intelligence</title>
-        <meta name="description" content="Scan PSX stocks against a 23-point checklist. Get free BUY, SELL & HOLD signals powered by Yahoo Finance data." />
+        <meta name="description" content="Scan PSX stocks against a 23-point checklist. Get free BUY, SELL & HOLD signals powered by Altamash." />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
@@ -528,7 +556,11 @@ export default function PSXRadar() {
 
           {/* ── ANALYSIS ── */}
           {page === "analysis" && (
-            <AnalysisPage ticker={ticker} analysis={analysis} loading={loadingA}/>
+            <AnalysisPage
+              ticker={ticker} analysis={analysis}
+              loading={loadingA} error={analyzeErr}
+              onRetry={() => ticker && analyze(ticker)}
+            />
           )}
         </main>
       </div>
