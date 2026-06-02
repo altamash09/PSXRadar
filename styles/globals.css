@@ -1,0 +1,18 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #F7F6F2; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shim { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+.btn-dark:hover  { opacity: .82 !important; }
+.btn-ghost:hover { background: #EEEDE8 !important; }
+
+@media (max-width: 900px) {
+  .analysis-grid { grid-template-columns: 1fr !important; }
+  .stocks-grid   { grid-template-columns: repeat(2, 1fr) !important; }
+}
+@media (max-width: 500px) {
+  .stocks-grid { grid-template-columns: 1fr !important; }
+}
