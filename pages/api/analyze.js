@@ -1,10 +1,13 @@
 // pages/api/analyze.js
 // ZERO npm dependencies — native fetch only.
-// Price history : Yahoo Finance v8 chart (open endpoint)
-// Fundamentals  : Yahoo Finance v7 quote (cookie + crumb authenticated)
+// All data comes from the official PSX Data Portal (dps.psx.com.pk):
+//   • market-watch  → live price, day OHLC, change, volume, sector
+//   • EOD history   → daily closes/volumes for MA, RSI, volatility, volume trend
+//   • company page  → P/E (TTM), 52-week range, market cap
+// No mock/sample data: if PSX has no data for the ticker, we return an error.
 
-import { yahooChart, yahooQuote } from "../../lib/fetch";
-import { sma, ema, rsi, annualizedVolatility, avgOf, fmt, fmtVol, SECTOR_PE, SECTOR_BY_SYMBOL } from "../../lib/indicators";
+import { psxMarketWatch, psxEod, psxCompany, fmtVol } from "../../lib/fetch";
+import { sma, ema, rsi, annualizedVolatility, avgOf, fmt, SECTOR_BY_SYMBOL, benchmarkPE } from "../../lib/indicators";
 
 export default async function handler(req, res) {
   res.setHeader("Content-Type", "application/json");
@@ -14,61 +17,49 @@ export default async function handler(req, res) {
   const sym = symbol.toUpperCase().replace(/\.KA$/i, "");
 
   try {
-    // ── Step 1: Price history + fundamentals (fetched in parallel) ──────────
-    let closes=[], highs=[], lows=[], volumes=[], currentPrice=null, stockName=sym;
-    let priceSource = "unknown";
-
-    const [yhChart, fundQ] = await Promise.all([
-      yahooChart(sym, "2y"),
-      yahooQuote(sym).catch(() => null),
+    // ── Step 1: Pull PSX data (history is required; the rest best-effort) ────
+    const [eodRows, mw, company] = await Promise.all([
+      psxEod(sym),                          // throws if ticker invalid
+      psxMarketWatch().catch(() => ({})),
+      psxCompany(sym).catch(() => null),
     ]);
 
-    if (yhChart) {
-      priceSource = "yahoo";
-      const q = yhChart.indicators.quote[0];
-      closes  = (q.close  || []).filter(v => v != null);
-      highs   = (q.high   || []).filter(v => v != null);
-      lows    = (q.low    || []).filter(v => v != null);
-      volumes = (q.volume || []).filter(v => v != null);
-      currentPrice = yhChart.meta?.regularMarketPrice ?? closes.at(-1);
-      stockName    = yhChart.meta?.longName || yhChart.meta?.shortName || sym;
-    }
+    const closes  = eodRows.map(r => r.close);
+    const volumes = eodRows.map(r => r.volume ?? 0);
 
     if (closes.length < 30) {
-      throw new Error(
-        `Could not fetch enough price history for "${sym}" from Yahoo Finance. ` +
-        `Please verify it is a valid PSX ticker (e.g. LUCK, OGDC, MCB, HBL).`
-      );
+      throw new Error(`Not enough PSX price history for "${sym}" to run the analysis.`);
     }
 
-    if (fundQ?.longName || fundQ?.shortName) stockName = fundQ.longName || fundQ.shortName;
+    const row = mw[sym] || null;
 
-    // The chart close series is the canonical price. Yahoo's quote
-    // regularMarketPrice is corrupt for .KA tickers (wrong scale), so we ignore
-    // it and use the latest close — which is consistent with the moving
-    // averages, 52-week range and the rest of the technical data.
-    const price = closes.at(-1) ?? currentPrice;
+    // Canonical live price: market-watch last trade, else most recent EOD close.
+    const price = row?.price ?? closes.at(-1);
     if (!price) throw new Error(`No price data available for ${sym}`);
-    currentPrice = price;
 
-    // ── Step 3: Technical indicators ─────────────────────────────────────────
-    const ma50  = sma(closes, 50)  ?? fundQ?.fiftyDayAverage    ?? null;
-    const ma100 = sma(closes, 100) ?? null;
-    const ma200 = sma(closes, 200) ?? fundQ?.twoHundredDayAverage ?? null;
+    const stockName = company?.name || sym;
+    const sector    = company?.sector || SECTOR_BY_SYMBOL[sym]
+                      || (req.query.sector && req.query.sector !== "PSX" ? req.query.sector : null);
+    const benchPE   = benchmarkPE(sector);
+
+    // ── Step 2: Technical indicators (from EOD closes/volumes) ──────────────
+    const ma50  = sma(closes, 50);
+    const ma100 = sma(closes, 100);
+    const ma200 = sma(closes, 200);
     const rsiVal = rsi(closes, 14);
     const ema13  = ema(closes, 13) ?? price;
 
-    // Pivot (previous session)
-    const pH = highs.at(-2)  ?? highs.at(-1);
-    const pL = lows.at(-2)   ?? lows.at(-1);
-    const pC = closes.at(-2) ?? closes.at(-1);
+    // Pivot from the latest completed session (today's H/L/C from market-watch).
+    const pH = row?.high ?? price;
+    const pL = row?.low  ?? price;
+    const pC = row?.price ?? closes.at(-1);
     const PP = (pH + pL + pC) / 3;
     const S1 = 2*PP - pH, S2 = PP - (pH-pL), S3 = pL - 2*(pH-pL);
     const R1 = 2*PP - pL, R2 = PP + (pH-pL), R3 = pH + 2*(PP-pL);
 
-    // Elder Ray
-    const bullPow = (highs.at(-1)  ?? price) - ema13;
-    const bearPow = (lows.at(-1)   ?? price) - ema13;
+    // Elder Ray (today's high/low vs EMA13)
+    const bullPow = (row?.high ?? price) - ema13;
+    const bearPow = (row?.low  ?? price) - ema13;
 
     // Volume trend
     const recentVol = avgOf(volumes.slice(-10));
@@ -76,62 +67,48 @@ export default async function handler(req, res) {
     const volRatio  = priorVol > 0 ? recentVol / priorVol : 1;
     const volTrend  = volRatio > 1.1 ? "Rising" : volRatio < 0.9 ? "Declining" : "Stable";
 
-    // Fear score
+    // Fear score (annualised volatility)
     const fearScore = Math.min(100, Math.round(annualizedVolatility(closes, 20) * 100));
 
-    // ── Step 4: Fundamentals from Yahoo ──────────────────────────────────────
-    // Per-share figures (EPS, book value, dividend rate) are scale-independent
-    // and reliable. Yahoo's ratio fields (trailingPE, priceToBook, forwardPE)
-    // are derived from the CORRUPT regularMarketPrice, so we recompute them
-    // ourselves against the canonical close price.
-    const eps       = fundQ?.epsTrailingTwelveMonths ?? null;
-    let   fwdEps    = fundQ?.epsForward      ?? null;
-    // Guard against Yahoo's occasionally garbage forward EPS for PSX.
-    if (eps != null && fwdEps != null && (fwdEps > eps * 3 || fwdEps < eps * 0.2)) fwdEps = null;
-    const bookVal   = fundQ?.bookValue       ?? null;
-    const pe        = eps != null && eps > 0      ? price / eps      : null;
-    const fwdPE     = fwdEps != null && fwdEps > 0 ? price / fwdEps  : null;
-    const p2b       = bookVal != null && bookVal > 0 ? price / bookVal : null;
-    const annualDiv = fundQ?.trailingAnnualDividendRate ?? fundQ?.dividendRate ?? 0;
-    const divYield  = (annualDiv > 0 && price) ? (annualDiv / price * 100).toFixed(2) : null;
-    const w52H      = fundQ?.fiftyTwoWeekHigh ?? (closes.length > 20 ? Math.max(...closes.slice(-252)) : null);
-    const w52L      = fundQ?.fiftyTwoWeekLow  ?? (closes.length > 20 ? Math.min(...closes.slice(-252)) : null);
-    const sector    = fundQ?.sector ?? SECTOR_BY_SYMBOL[sym] ?? (req.query.sector && req.query.sector !== "PSX" ? req.query.sector : null);
-    const benchPE   = SECTOR_PE[sector] ?? 12;
-    const w52Avg    = w52H && w52L ? (w52H + w52L) / 2 : null;
+    // ── Step 3: Fundamentals (official PSX figures only) ────────────────────
+    const pe  = company?.pe != null && company.pe > 0 ? company.pe : null;   // TTM, standalone
+    const eps = pe != null ? price / pe : null;                              // implied from PSX P/E
+    const marketCap = company?.marketCap != null ? company.marketCap * 1000 : null; // portal is in 000's
+
+    const w52H = company?.w52High ?? (closes.length > 60 ? Math.max(...closes.slice(-252)) : null);
+    const w52L = company?.w52Low  ?? (closes.length > 60 ? Math.min(...closes.slice(-252)) : null);
+    const w52Avg = w52H && w52L ? (w52H + w52L) / 2 : null;
     const pctFrom52H = w52H ? (price - w52H) / w52H * 100 : null;
     const pctFrom52L = w52L ? (price - w52L) / w52L * 100 : null;
-    const hasFund   = fundQ != null; // flag for UI notes
 
-    // ── Step 5: 23-point checklist ───────────────────────────────────────────
+    // ── Step 4: 23-point checklist ──────────────────────────────────────────
     const items = [
       { id:1,  val:"Visit PSX website for latest board/director announcements",
         ok:true,
         note:"Marked positive by default — verify CEO/Director commentary at psx.com.pk" },
 
-      { id:2,
-        val: bookVal!=null ? `Book value: Rs ${fmt(bookVal)} | P/B: ${fmt(p2b)}×` : hasFund?"Not in Yahoo data":"Requires PSX balance sheet",
-        ok:  bookVal!=null && p2b!=null && p2b<3,
-        note:bookVal==null?`Check annual report at psx.com.pk`:p2b<1?"Below book — undervalued":p2b<2?"Modest premium":p2b<3?"Moderate premium":"High premium to book" },
+      { id:2,  val:"Requires PSX balance sheet (book value not in free PSX feed)",
+        ok:false,
+        note:"Breakup value isn't exposed by the PSX market feed. Check the latest balance sheet at psx.com.pk." },
 
       { id:3,  val:"Requires PSX quarterly/annual balance sheet",
-        ok:false, note:"Retained earnings not available via Yahoo Finance. Check psx.com.pk." },
+        ok:false, note:"Retained earnings are not in the live PSX feed. Check psx.com.pk." },
 
       { id:4,
-        val: eps!=null ? `EPS (TTM): Rs ${fmt(eps)} | Forward: ${fwdEps!=null?"Rs "+fmt(fwdEps):"N/A"}` : hasFund?"Not in Yahoo data":"Requires annual report",
-        ok:  eps!=null && eps>0 && (fwdEps==null||fwdEps>=eps*0.9),
-        note:eps==null?"Check annual report":eps<=0?"Company reporting losses":fwdEps>eps?"EPS growth expected":fwdEps<eps*0.9?"EPS may decline":"Stable earnings" },
+        val: eps!=null ? `EPS (TTM, implied): Rs ${fmt(eps)} — from P/E ${fmt(pe,2)}×` : "P/E not published by PSX",
+        ok:  eps!=null && eps>0,
+        note:eps==null?"PSX P/E unavailable — verify EPS in the annual report":eps<=0?"Negative implied earnings":"Positive trailing earnings (implied from PSX P/E)" },
 
-      { id:5,  val:eps!=null?`Proxy: EPS Rs ${fmt(eps)}/share (TTM)`:"Requires income statement",
-        ok:eps!=null&&eps>0, note:"Net profit requires PSX reports. EPS used as proxy here." },
+      { id:5,  val:eps!=null?`Proxy: implied EPS Rs ${fmt(eps)}/share (TTM)`:"Requires income statement",
+        ok:eps!=null&&eps>0, note:"Net profit requires PSX financial statements. Implied EPS used as a proxy." },
 
       { id:6,  val:"Requires PSX cashflow statement",
-        ok:false, note:"Not available via Yahoo Finance. Check quarterly cashflow at psx.com.pk." },
+        ok:false, note:"Cashflow is not in the live PSX feed. Check quarterly cashflow at psx.com.pk." },
 
       { id:7,
-        val: pe!=null ? `P/E: ${fmt(pe,1)}× | Sector avg: ${benchPE}× | Fwd P/E: ${fwdPE!=null?fmt(fwdPE,1)+"×":"N/A"}` : hasFund?"P/E unavailable (may be loss-making)":"Requires PSX data",
+        val: pe!=null ? `P/E (TTM): ${fmt(pe,1)}× | Sector benchmark: ${benchPE}×` : "P/E not published by PSX",
         ok:  pe!=null && pe>0 && pe<=benchPE*1.25,
-        note:pe==null||pe<=0?"Verify profitability":pe<benchPE*0.8?`Discount to sector (${benchPE}×)`:pe<=benchPE?"At or below sector":pe<=benchPE*1.25?"Slight premium, acceptable":"Expensive vs sector" },
+        note:pe==null?"PSX did not publish a P/E for this symbol":pe<benchPE*0.8?`Discount to sector (${benchPE}×)`:pe<=benchPE?"At or below sector benchmark":pe<=benchPE*1.25?"Slight premium, acceptable":`Expensive vs sector (${benchPE}×) — note PSX P/E is standalone` },
 
       { id:8,  val:"Pakistan macro: SBP policy rate, CPI, PKR stability",
         ok:true, note:"Monitor SBP Monetary Policy Committee decisions and inflation data." },
@@ -180,9 +157,8 @@ export default async function handler(req, res) {
         ok:pctFrom52L!=null&&pctFrom52L>15&&(pctFrom52H==null||pctFrom52H>-25),
         note:pctFrom52H!=null?`${fmt(Math.abs(pctFrom52H),1)}% from 52-wk high · ${fmt(pctFrom52L,1)}% from low`:"Range computed from available price history" },
 
-      { id:20, val:annualDiv>0?`Annual div: Rs ${fmt(annualDiv)} | Yield: ${divYield}%`:"No dividend data — verify in PSX reports",
-        ok:annualDiv>0&&divYield!=null&&parseFloat(divYield)>=2,
-        note:annualDiv<=0?"Check dividend history in PSX annual reports":parseFloat(divYield)>=5?`High yield ${divYield}% — attractive income`:parseFloat(divYield)>=2?`Moderate yield ${divYield}%`:`Low yield ${divYield}%` },
+      { id:20, val:"Dividend payout not in live PSX feed",
+        ok:false, note:"Check the company's payout history under Announcements at psx.com.pk." },
 
       { id:21, val:w52H?`Rs ${fmt(w52H)} (52-wk high) | R3: Rs ${fmt(R3)}`:`Rs ${fmt(price*1.15,2)} (est. +15%)`,
         ok:true, note:`Upper range. A break above Rs ${fmt(w52H??price*1.15)} signals new highs.` },
@@ -195,7 +171,7 @@ export default async function handler(req, res) {
         note:w52Avg==null?"Insufficient data":price<w52Avg?`${fmt((1-price/w52Avg)*100,1)}% below avg — potential value`:price<w52Avg*1.05?"Near avg — fairly priced":`${fmt((price/w52Avg-1)*100,1)}% above avg` },
     ];
 
-    // ── Step 6: Score and signals ─────────────────────────────────────────────
+    // ── Step 5: Score and signals ───────────────────────────────────────────
     const score = items.filter(i => i.ok).length;
     const pass  = score >= 15;
 
@@ -210,26 +186,25 @@ export default async function handler(req, res) {
 
     const trendDesc = [ma50&&price>ma50?"MA50":null,ma100&&price>ma100?"MA100":null,ma200&&price>ma200?"MA200":null].filter(Boolean);
     const summary   = `${sym} trading at Rs ${fmt(price)}, currently ${trendDesc.length?"above its "+trendDesc.join(", "):"below key moving averages"}. RSI at ${fmt(rsiVal,1)} (${rsiVal>70?"overbought":rsiVal<30?"oversold":"neutral"}) with ${volTrend.toLowerCase()} volume. ${pass?`Score ${score}/23 qualifies: ${stSig} short-term, ${ltSig} long-term.`:`Score ${score}/23 does not qualify (min 15). Monitor for improvement.`}`;
-    const risks     = [rsiVal>65?"Overbought RSI.":null,fearScore>40?"Elevated volatility.":null,volTrend==="Declining"?"Declining volume.":null,pe!=null&&pe>benchPE*1.5?`Rich P/E ${fmt(pe,1)}×.`:null,(eps??1)<=0?"Reporting losses.":null].filter(Boolean).join(" ")||"Standard market risks apply.";
+    const risks     = [rsiVal>65?"Overbought RSI.":null,fearScore>40?"Elevated volatility.":null,volTrend==="Declining"?"Declining volume.":null,pe!=null&&pe>benchPE*1.5?`Rich P/E ${fmt(pe,1)}× (standalone).`:null,(eps??1)<=0?"Negative earnings.":null].filter(Boolean).join(" ")||"Standard market risks apply.";
     const stStrat   = stSig==="BUY"?`Enter above Rs ${fmt(PP)}, target Rs ${stTarget}, stop Rs ${stStop}. Hold while above MA50 (Rs ${fmt(ma50)}).`:stSig==="SELL"?`Reduce below S1 Rs ${fmt(S1)}, target Rs ${stTarget}, stop Rs ${stStop}.`:`Score ${score}/23 below 15. Wait for MA crossover or RSI improvement.`;
     const ltStrat   = ltSig==="BUY"?`Accumulate near MA200 (Rs ${fmt(ma200??price*0.85)}). Target Rs ${ltTarget}, stop Rs ${ltStop}.`:ltSig==="SELL"?`Avoid — below MA200. Target Rs ${ltTarget}.`:`Wait for 15+ checklist criteria.`;
 
-    // Day change is computed from the canonical close series (quote change
-    // fields are on the corrupt price scale and unusable for .KA tickers).
+    // Day change — official PSX figures when available, else from EOD closes.
     const prevClose = closes.at(-2) ?? null;
-    const chgVal    = prevClose != null ? price - prevClose : null;
-    const chgPctVal = prevClose ? (price / prevClose - 1) * 100 : null;
-    const volVal    = volumes.at(-1) ?? fundQ?.averageDailyVolume3Month ?? null;
+    const chgVal    = row?.change ?? (prevClose != null ? price - prevClose : null);
+    const chgPctVal = row?.changePct ?? (prevClose ? (price / prevClose - 1) * 100 : null);
+    const volVal    = row?.volume ?? volumes.at(-1) ?? null;
 
-    res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate=1800");
+    res.setHeader("Cache-Control", "s-maxage=120, stale-while-revalidate=300");
     return res.status(200).json({
       info: {
         sym, name:stockName,
         price:fmt(price), chg:fmt(chgVal),
         chgPct:fmt(chgPctVal,2),
         sector:sector??"—", vol:fmtVol(volVal),
-        dataSource:priceSource,
-        hasFundamentals: hasFund,
+        marketCap: marketCap != null ? fmt(marketCap) : null,
+        dataSource:"psx",
       },
       items, score, pass, stSig, ltSig,
       stTarget, stStop, ltTarget, ltStop,

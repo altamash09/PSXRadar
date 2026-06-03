@@ -5,7 +5,7 @@ Scans any KSE-100 stock against a 23-point checklist and generates
 BUY / SELL / HOLD signals for short-term and long-term horizons.
 
 **No API key. No paid service. Completely free.**
-Data sourced from Yahoo Finance's public endpoints.
+Data sourced live from the official PSX Data Portal (dps.psx.com.pk).
 
 ---
 
@@ -48,7 +48,7 @@ npm run dev
 ```
 psx-radar/
 ├── lib/
-│   ├── fetch.js             # Yahoo Finance data layer (crumb auth + chart)
+│   ├── fetch.js             # PSX Data Portal layer (market-watch, EOD, company)
 │   └── indicators.js        # SMA, EMA, RSI, volatility helpers (shared)
 ├── pages/
 │   ├── _app.js
@@ -65,33 +65,34 @@ psx-radar/
 
 ## What data comes from where
 
+**Single source: the official [PSX Data Portal](https://dps.psx.com.pk)** — live,
+free, no API key.
+
 | Checklist item | Data source |
 |---|---|
-| Price, day change, volume | Yahoo Finance **v8 chart** close series |
-| MA50, MA100, MA200 | Calculated from 2-year OHLCV history |
-| RSI, Bull/Bear power | Calculated from price data |
-| Pivot point, Support/Resistance | Calculated from previous session H/L/C |
-| Volume trend | Calculated from rolling averages |
+| Live price, day change, volume, OHLC | PSX `market-watch` (all symbols, one request) |
+| MA50, MA100, MA200 | Calculated from PSX `timeseries/eod` close history |
+| RSI, Bull/Bear power | Calculated from PSX price data |
+| Pivot point, Support/Resistance | Calculated from the latest session H/L/C |
+| Volume trend | Calculated from PSX daily volume history |
 | Fear index | Annualised volatility (calculated) |
-| 52-week High/Low | Yahoo Finance quote (verified against history) |
-| EPS, Book value, Dividend rate | Yahoo Finance **v7 quote** (cookie + crumb auth) |
-| P/E, P/B, Dividend yield | **Recomputed locally** from the canonical price |
-| Director/CEO report | Manual — links to psx.com.pk |
-| Retained earnings, Cashflow | Manual — requires PSX annual report |
+| 52-week High/Low | PSX company page (`/company/{SYM}`) |
+| P/E (TTM) | PSX company page (official, standalone basis) |
+| Implied EPS | Derived = price ÷ PSX P/E |
+| Market cap, shares | PSX company page |
+| Director report, Book value, Retained earnings, Cashflow, Dividend | Not in the live PSX feed — flagged for manual review at psx.com.pk |
 
-### Data integrity notes (important)
+### Why not Yahoo Finance?
 
-Yahoo's public endpoints have two quirks for Karachi (`.KA`) listings that
-this app explicitly works around:
+Earlier versions used Yahoo, but its Karachi (`.KA`) feed is unreliable:
+its `quote` price field is on the wrong scale and its daily-change figures are
+simply wrong (e.g. it reported TRG at +7% on a day the stock actually fell 4.6%).
+The app now reads directly from the exchange's own portal, so prices and changes
+match the PSX exactly.
 
-1. **The v7 `quote` API requires a cookie + crumb handshake** (otherwise it
-   returns `401 Unauthorized`). `lib/fetch.js` performs that handshake once and
-   caches the crumb.
-2. **`quote.regularMarketPrice` is corrupt for `.KA` tickers** — it sits on a
-   different scale than every other field (52-week range, moving averages, the
-   chart series). The app therefore treats the **chart close series** as the
-   single source of truth for price and recomputes P/E, P/B and dividend yield
-   from it, so all valuation ratios stay internally consistent.
+> **Note on P/E:** the PSX portal publishes a *standalone (unconsolidated)* TTM
+> P/E. For diversified holding companies (e.g. LUCK) this can look high versus
+> the consolidated figure; the checklist labels this clearly.
 
-Items 3 and 6 (retained earnings, cashflow) require manual review of PSX
-quarterly/annual reports. The portal flags these clearly.
+There is **no mock or sample data anywhere** — if the PSX portal is unreachable
+or a ticker isn't listed, the app shows an error instead of fabricated prices.

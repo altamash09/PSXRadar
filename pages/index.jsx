@@ -29,19 +29,22 @@ const CHECKLIST = [
 ];
 
 const CAT_COLORS = {
-  Fundamental:"#EEF2FF", Technical:"#ECFDF5", Valuation:"#FFF7ED",
-  Macro:"#F0F9FF", Sentiment:"#FDF4FF", "Price Action":"#FEFCE8", Target:"#F0FDF4",
+  Fundamental:"#EDF0F6", Technical:"#E9F2ED", Valuation:"#F6F0E7",
+  Macro:"#E9F0F4", Sentiment:"#F1ECF3", "Price Action":"#F4F1E5", Target:"#E9F2EC",
 };
 
-/* ─── Colour tokens ─── */
+/* ─── Soft colour tokens ─── */
 const T = {
-  bg:"#F6F4EF", card:"#FFFFFF", border:"rgba(26,25,24,0.10)", hair:"rgba(26,25,24,0.06)",
-  text:"#1A1918", muted:"#6B655F", light:"#A8A29B",
-  accent:"#0E7A5F", accentSoft:"#E7F2ED",
-  buy:"#0F7B43", buyBg:"#EFF8F1", buyBd:"#C6E7D0",
-  sell:"#B4231C", sellBg:"#FBF0EF", sellBd:"#F0CFCC",
-  hold:"#9A6309", holdBg:"#FBF5E9", holdBd:"#EEDDB8",
-  nav:"#15140F", navTxt:"#F6F4EF",
+  bg:"#F5F3EE", bgTint:"#FBFAF7", card:"#FFFFFF",
+  border:"rgba(60,55,48,0.09)", hair:"rgba(60,55,48,0.055)",
+  text:"#34302A", muted:"#817A70", light:"#B1AA9F",
+  accent:"#5E927A", accentSoft:"#EAF2EC",
+  buy:"#4F9277",  buyBg:"#EDF5F0",  buyBd:"#D2E7DB",
+  sell:"#C57E72", sellBg:"#F8EFEC", sellBd:"#EED9D2",
+  hold:"#BF9858", holdBg:"#F7F1E6", holdBd:"#EADFC8",
+  nav:"#3B473F", navTxt:"#F3F1EA",
+  shadow:"0 1px 2px rgba(60,55,48,0.04), 0 10px 30px rgba(60,55,48,0.055)",
+  shadowSoft:"0 1px 2px rgba(60,55,48,0.035), 0 4px 14px rgba(60,55,48,0.045)",
 };
 
 /* ─── Signal badge ─── */
@@ -71,7 +74,7 @@ function ScoreRing({ score, total = 23, color, size = 96 }) {
   return (
     <div style={{ position:"relative", width:size, height:size, flexShrink:0 }}>
       <svg width={size} height={size} style={{ transform:"rotate(-90deg)" }}>
-        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(26,25,24,0.08)" strokeWidth="6" />
+        <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(60,55,48,0.10)" strokeWidth="6" />
         <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="6"
           strokeLinecap="round" strokeDasharray={c}
           strokeDashoffset={c * (1 - pct)}
@@ -100,10 +103,10 @@ function Mark({ size = 30 }) {
 /* ─── Skeleton card ─── */
 function Skeleton() {
   return (
-    <div style={{ background:T.card, borderRadius:12, padding:18, border:`0.5px solid ${T.border}` }}>
+    <div style={{ background:T.card, borderRadius:16, padding:18, border:`1px solid ${T.border}`, boxShadow:T.shadowSoft }}>
       {[38,65,45,28,80].map((w,i) => (
         <div key={i} style={{
-          background:T.bg, borderRadius:3, marginBottom:i===2?14:8,
+          background:T.bg, borderRadius:5, marginBottom:i===2?14:8,
           height:i===2?20:11, width:`${w}%`, animation:"shim 1.5s ease infinite",
         }}/>
       ))}
@@ -120,11 +123,11 @@ function StockCard({ s, onAnalyze }) {
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
       style={{
-        background:T.card, borderRadius:12, padding:"18px 18px 14px",
-        border:`0.5px solid ${T.border}`,
-        boxShadow: hov ? "0 6px 24px rgba(0,0,0,0.07)" : "none",
-        transform: hov ? "translateY(-2px)" : "none",
-        transition:"all .2s ease",
+        background:T.card, borderRadius:16, padding:"18px 18px 14px",
+        border:`1px solid ${T.border}`,
+        boxShadow: hov ? "0 10px 30px rgba(60,55,48,0.10)" : T.shadowSoft,
+        transform: hov ? "translateY(-3px)" : "none",
+        transition:"transform .22s cubic-bezier(.22,.61,.36,1), box-shadow .22s ease",
       }}
     >
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10 }}>
@@ -166,7 +169,7 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
         Scanning {ticker?.symbol}
       </div>
       <div style={{ fontSize:13, color:T.muted }}>
-        Fetching live PSX data from Yahoo Finance · Computing 23-point checklist…
+        Fetching live data from the PSX Data Portal · Computing 23-point checklist…
       </div>
     </div>
   );
@@ -186,8 +189,8 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
         {error}
       </div>
       <div style={{ fontSize:12, color:T.muted, marginBottom:20, maxWidth:420, margin:"0 auto 20px", lineHeight:1.7 }}>
-        This usually means the ticker isn't recognised on PSX/Yahoo Finance, or
-        there's a temporary data issue. Check the symbol and try again.
+        This usually means the ticker isn&apos;t listed on the PSX, or there&apos;s a
+        temporary data issue. Check the symbol and try again.
       </div>
       <button onClick={onRetry} style={{
         padding:"10px 24px", borderRadius:8, border:"none",
@@ -209,12 +212,12 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
     summary="", risks="" } = analysis;
 
   const pct = (score / 23) * 100;
-  const barColor = pass ? "#16A34A" : pct > 52 ? T.hold : T.sell;
+  const barColor = pass ? T.buy : pct > 52 ? T.hold : T.sell;
 
   return (
     <div>
       {/* Stock header */}
-      <div style={{ background:T.card, borderRadius:12, padding:"22px 24px", border:`0.5px solid ${T.border}`, marginBottom:18 }}>
+      <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"22px 24px", border:`0.5px solid ${T.border}`, marginBottom:18 }}>
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", flexWrap:"wrap", gap:12, marginBottom:18 }}>
           <div>
             <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:5 }}>
@@ -266,7 +269,7 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
         {/* LEFT column */}
         <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
 
-          <div style={{ background:T.card, borderRadius:12, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
+          <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
             <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, margin:"0 0 14px", color:T.text }}>Trading signals</h3>
             <div style={{ display:"flex", gap:10 }}>
               {[["Short term", stSig, "2–4 wks"], ["Long term", ltSig, "6–12 mo"]].map(([lbl, sig, tf]) => (
@@ -279,7 +282,7 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
             </div>
           </div>
 
-          <div style={{ background:T.card, borderRadius:12, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
+          <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
             <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, margin:"0 0 14px", color:T.text }}>Price targets</h3>
             {[["Short term", stTarget, stStop, "2–4 weeks"], ["Long term", ltTarget, ltStop, "6–12 months"]].map(([lbl, tgt, stp, tf], i) => (
               <div key={lbl}>
@@ -300,14 +303,14 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
           </div>
 
           {summary && (
-            <div style={{ background:T.card, borderRadius:12, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
+            <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
               <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, margin:"0 0 10px", color:T.text }}>Summary</h3>
               <p style={{ fontSize:13, lineHeight:1.75, color:T.muted, margin:0 }}>{summary}</p>
             </div>
           )}
 
           {(stStrat || ltStrat) && (
-            <div style={{ background:T.card, borderRadius:12, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
+            <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"18px 20px", border:`0.5px solid ${T.border}` }}>
               <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, margin:"0 0 14px", color:T.text }}>Strategies</h3>
               {stStrat && <>
                 <div style={{ fontSize:10, textTransform:"uppercase", letterSpacing:".07em", color:T.muted, marginBottom:6 }}>Short term</div>
@@ -324,13 +327,13 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
           {risks && (
             <div style={{ background:T.holdBg, borderRadius:12, padding:"14px 18px", border:`1px solid ${T.holdBd}` }}>
               <div style={{ fontSize:11, fontWeight:600, color:T.hold, marginBottom:5 }}>⚠ Key risks</div>
-              <p style={{ fontSize:12, lineHeight:1.65, color:"#78350F", margin:0 }}>{risks}</p>
+              <p style={{ fontSize:12, lineHeight:1.65, color:"#8A6A3C", margin:0 }}>{risks}</p>
             </div>
           )}
         </div>
 
         {/* RIGHT column — checklist */}
-        <div style={{ background:T.card, borderRadius:12, border:`0.5px solid ${T.border}`, overflow:"hidden" }}>
+        <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, border:`0.5px solid ${T.border}`, overflow:"hidden" }}>
           <div style={{ padding:"14px 18px", borderBottom:`0.5px solid ${T.border}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
             <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, margin:0, color:T.text }}>23-point checklist</h3>
             <span style={{ fontSize:11, color:T.muted }}>{score} / 23 qualified</span>
@@ -352,7 +355,7 @@ function AnalysisPage({ ticker, analysis, loading, error, onRetry }) {
               {CHECKLIST.map(c => {
                 const it = (items||[]).find(x => x.id === c.id) || { ok:false, val:"—", note:"" };
                 return (
-                  <tr key={c.id} style={{ borderTop:`0.5px solid ${T.border}`, background:it.ok?"rgba(240,253,244,.45)":"transparent" }}>
+                  <tr key={c.id} style={{ borderTop:`0.5px solid ${T.hair}`, background:it.ok?"rgba(94,146,122,0.055)":"transparent" }}>
                     <td style={{ padding:"10px 14px", fontSize:11, color:T.light, verticalAlign:"top" }}>{c.id}</td>
                     <td style={{ padding:"10px 14px", verticalAlign:"top" }}>
                       <div style={{ fontSize:12, fontWeight:500, color:T.text, lineHeight:1.3 }}>{c.label}</div>
@@ -460,7 +463,10 @@ export default function PSXRadar() {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
 
-      <div style={{ fontFamily:"'IBM Plex Sans',sans-serif", background:T.bg, minHeight:"100vh" }}>
+      <div style={{
+        fontFamily:"'IBM Plex Sans',sans-serif", minHeight:"100vh", color:T.text,
+        background:`radial-gradient(1100px 520px at 80% -8%, rgba(94,146,122,0.07), transparent 60%), radial-gradient(900px 480px at -5% 0%, rgba(191,152,88,0.05), transparent 55%), ${T.bg}`,
+      }}>
 
         {/* Navigation */}
         <nav style={{
@@ -490,7 +496,7 @@ export default function PSXRadar() {
             </div>
           </div>
           <div style={{ display:"flex", alignItems:"center", gap:16 }}>
-            <span style={{ fontSize:10, opacity:.38, letterSpacing:".04em" }}>Powered by Yahoo Finance · Free</span>
+            <span style={{ fontSize:10, opacity:.38, letterSpacing:".04em" }}>Official PSX Data Portal · Free</span>
             <span style={{ fontSize:11, opacity:.5, paddingLeft:16, borderLeft:"1px solid rgba(255,255,255,.12)" }}>{dateStr}</span>
           </div>
         </nav>
@@ -590,17 +596,16 @@ export default function PSXRadar() {
               )}
 
               {/* Info panel */}
-              <div style={{ background:T.card, borderRadius:12, padding:"18px 22px", border:`0.5px solid ${T.border}` }}>
+              <div style={{ background:T.card, borderRadius:16, boxShadow:T.shadow, padding:"18px 22px", border:`0.5px solid ${T.border}` }}>
                 <h3 style={{ fontFamily:"'Playfair Display',serif", fontSize:15, marginBottom:12, color:T.text }}>
                   How PSX Radar works
                 </h3>
                 <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(185px,1fr))", gap:6, marginBottom:14 }}>
                   {[
-                    ["Fundamental",8,"#EEF2FF"],["Technical",8,"#ECFDF5"],
-                    ["Sentiment",2,"#FDF4FF"],["Valuation",1,"#FFF7ED"],
-                    ["Macro",1,"#F0F9FF"],["Price Action",1,"#FEFCE8"],["Target",2,"#F0FDF4"]
-                  ].map(([cat,pts,bg]) => (
-                    <div key={cat} style={{ display:"flex", alignItems:"center", gap:7, padding:"5px 10px", borderRadius:6, background:bg, fontSize:12, color:T.muted }}>
+                    ["Fundamental",8],["Technical",8],["Sentiment",2],["Valuation",1],
+                    ["Macro",1],["Price Action",1],["Target",2]
+                  ].map(([cat,pts]) => (
+                    <div key={cat} style={{ display:"flex", alignItems:"center", gap:7, padding:"6px 11px", borderRadius:8, background:CAT_COLORS[cat]||T.bg, fontSize:12, color:T.muted }}>
                       <span style={{ fontWeight:600, color:T.text }}>{cat}</span>
                       <span>({pts} pt{pts>1?"s":""})</span>
                     </div>
@@ -608,7 +613,7 @@ export default function PSXRadar() {
                 </div>
                 <div style={{ padding:"10px 14px", background:T.bg, borderRadius:8, fontSize:12, color:T.muted }}>
                   <strong style={{ color:T.text }}>Signal rule:</strong> A stock must score ≥ 15 / 23 to qualify for a BUY or SELL signal.
-                  Below 15 = <strong style={{ color:T.hold }}>HOLD</strong>. All data sourced live from Yahoo Finance — no API key, no cost.
+                  Below 15 = <strong style={{ color:T.hold }}>HOLD</strong>. All data sourced live from the official PSX Data Portal — no API key, no cost.
                 </div>
               </div>
             </>
@@ -636,7 +641,7 @@ export default function PSXRadar() {
             </div>
             <p style={{ fontSize:11, color:T.light, maxWidth:560, lineHeight:1.6, margin:0 }}>
               For educational and informational purposes only — not financial advice. Data is sourced from public
-              Yahoo Finance endpoints and may be delayed or inaccurate. Always do your own research before trading.
+              the official PSX Data Portal (dps.psx.com.pk) and may be delayed. Always do your own research before trading.
             </p>
           </div>
         </footer>
